@@ -143,6 +143,10 @@ function clearUI () {
 function strCompare (a, b) {
     return a.toLocaleLowerCase().localeCompare(b.toLocaleLowerCase());
 }
+function findHeaderValue (headers, name) {
+    let header = (headers || []).find(h => h.name.toLocaleLowerCase() == name);
+    return header ? header.value : '';
+}
 function loadFailed (e) {
     clearUI();
     alertError('loading file', e);
@@ -175,10 +179,14 @@ function loadHARJSON (har) {
     let commonpath = null;
     for ([id,ent] of har.log.entries.entries()) {
         let harent = { id: id };
-        let fullpath = new URL(ent.request.url).pathname.split('/');
+        let url = new URL(ent.request.url);
+        let fullpath = url.pathname.split('/');
         harent.name = fullpath.pop();
         harent.type = ent.response.content.mimeType; 
         harent.size = ent.response.content.size;
+        harent.hostname = url.hostname;
+        harent.lastModifiedDate = findHeaderValue(ent.response.headers, 'last-modified');
+        harent.responseDate = findHeaderValue(ent.response.headers, 'date');
         harent.pathcomps = fullpath; // .path string will be set below
         if (!ent.response.content.text)
             harent.error = 'No content.';
@@ -233,7 +241,10 @@ function loadHARJSON (har) {
         { name:'Filename', value:makenamelink },
         { name:'Type',     value:(e)=>e.type  },
         { name:'Size',     value:(e)=>e.size  },
-        { name:'Path',     value:(e)=>e.path  }
+        { name:'Path',     value:(e)=>e.path  },
+        { name:'Hostname', value:(e)=>e.hostname },
+        { name:'Last Modified Date', value:(e)=>e.lastModifiedDate },
+        { name:'Response Date', value:(e)=>e.responseDate }
     ]);
     
     populateTable('skippedinfo', skipped, [
@@ -242,7 +253,10 @@ function loadHARJSON (har) {
         { name:'Filename', value:(e)=>e.name  },
         { name:'Type',     value:(e)=>e.type  },
         { name:'Size',     value:(e)=>e.size  },
-        { name:'Path',     value:(e)=>e.path  }
+        { name:'Path',     value:(e)=>e.path  },
+        { name:'Hostname', value:(e)=>e.hostname },
+        { name:'Last Modified Date', value:(e)=>e.lastModifiedDate },
+        { name:'Response Date', value:(e)=>e.responseDate }
     ]);
 
     uiSetDocState(true);
@@ -275,7 +289,7 @@ function populateTable (tableid, items, fields) {
 function validateFileNameTemplate (template) {
     if (!template)
         throw new Error('File name template is empty.');
-    let supported = ['id', 'name', 'type', 'size', 'path'];
+    let supported = ['id', 'name', 'type', 'size', 'path', 'hostname', 'last-modified-date', 'response-date'];
     for (let token of template.matchAll(/\{([^{}]+)\}/g)) {
         if (!supported.includes(token[1]))
             throw new Error(`Unsupported file name template token: {${token[1]}}`);
@@ -288,7 +302,10 @@ function makeFilePath (ent, template) {
         name: ent.name,
         type: ent.type,
         size: ent.size,
-        path: ent.path
+        path: ent.path,
+        hostname: ent.hostname,
+        'last-modified-date': ent.lastModifiedDate,
+        'response-date': ent.responseDate
     };
     let filepath = template.replace(/\{([^{}]+)\}/g, (match, token) => tokens[token]);
     if (filepath.startsWith('/'))
@@ -427,7 +444,7 @@ document.addEventListener('DOMContentLoaded', doUpdateCheck);
                 <option value="9">9 - Best</option>
             </select>
             <label for="filenametemplate">File name template</label>
-            <input type="text" id="filenametemplate" value="{path}/{name}" title="Supported tokens: {id}, {name}, {type}, {size}, {path}">
+            <input type="text" id="filenametemplate" value="{path}/{name}" title="Supported tokens: {id}, {name}, {type}, {size}, {path}, {hostname}, {last-modified-date}, {response-date}">
             <a href="javascript:saveZIP()" id="savezip">Save ZIP</a>
         </span>
         <span class="ifzipbusy">Please wait... <span id="zipprogress">0</span>%</span>

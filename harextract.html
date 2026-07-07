@@ -418,7 +418,13 @@ function getSupportedFileNameTokens () {
     return ['id', 'name', 'type', 'size', 'path', 'hostname', 'last-modified-date', 'response-date'];
 }
 function getSupportedFileNameFunctions () {
-    return ['add', 'leftpad'];
+    let functions = ['add', 'leftpad'];
+    if (hasTemporalInstant())
+        functions.push('instant', 'iso8601');
+    return functions;
+}
+function hasTemporalInstant () {
+    return typeof Temporal != 'undefined' && Temporal.Instant;
 }
 function validateFileNameFunction (fn) {
     let supported = getSupportedFileNameFunctions();
@@ -437,6 +443,9 @@ function validateFileNameFunction (fn) {
             throw new Error('File name template function leftpad requires a non-negative integer length.');
         if (fn.params.length == 2 && String(fn.params[1]).length == 0)
             throw new Error('File name template function leftpad requires a non-empty padding string.');
+    } else if (fn.name == 'instant' || fn.name == 'iso8601') {
+        if (fn.params.length != 0)
+            throw new Error(`File name template function ${fn.name} expects no parameters.`);
     }
 }
 function validateFileNameTemplate (template) {
@@ -468,8 +477,35 @@ function applyFileNameFunction (value, fn) {
         if (pad.length == 0)
             throw new Error('File name template function leftpad requires a non-empty padding string.');
         return String(value).padStart(length, pad);
+    } else if (fn.name == 'instant') {
+        return makeTemporalInstant(value).toString();
+    } else if (fn.name == 'iso8601') {
+        return formatTemporalInstantAsISO8601(makeTemporalInstant(value));
     }
     throw new Error(`Unsupported file name template function: ${fn.name}`);
+}
+function makeTemporalInstant (value) {
+    if (!hasTemporalInstant())
+        throw new Error('File name template date functions require the Temporal API.');
+    if (value instanceof Temporal.Instant)
+        return value;
+    if (typeof value == 'number') {
+        if (Number.isNaN(value))
+            throw new Error('File name template date function requires a valid date.');
+        return Temporal.Instant.fromEpochMilliseconds(value);
+    }
+    try {
+        return Temporal.Instant.from(String(value));
+    } catch (e) {
+        let parsed = Date.parse(value);
+        if (Number.isNaN(parsed))
+            throw new Error(`File name template date function requires a valid date: ${value}`);
+        return Temporal.Instant.fromEpochMilliseconds(parsed);
+    }
+}
+function formatTemporalInstantAsISO8601 (instant) {
+    let dt = instant.toZonedDateTimeISO('UTC');
+    return dt.toString();
 }
 function makeFilePath (ent, template) {
     validateFileNameTemplate(template);
@@ -656,7 +692,7 @@ document.addEventListener('DOMContentLoaded', doUpdateCheck);
                 <option value="9">9 - Best</option>
             </select>
             <label for="filenametemplate">File name template</label>
-            <input type="text" id="filenametemplate" value="{path}/{name}" title="Supported tokens: {id}, {name}, {type}, {size}, {path}, {hostname}, {last-modified-date}, {response-date}. Supported functions: add, leftpad.">
+            <input type="text" id="filenametemplate" value="{path}/{name}" title="Supported tokens: {id}, {name}, {type}, {size}, {path}, {hostname}, {last-modified-date}, {response-date}. Supported functions: add, leftpad. If Temporal is available: instant, iso8601.">
             <a href="javascript:saveZIP()" id="savezip">Save ZIP</a>
         </span>
         <span class="ifzipbusy">Please wait... <span id="zipprogress">0</span>%</span>

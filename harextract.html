@@ -109,8 +109,13 @@ th, .fileinfo td:first-child {
     border: 1px solid black;
     border-radius: 3px;
 }
+#filenametemplate {
+    width: 24em;
+    max-width: 80vw;
+}
 </style>
 <script>
+const DEFAULT_FILENAME_TEMPLATE = '{path}/{name}';
 let loaded = {};
 function alertError (context, e) {
     //let details = JSON.stringify(e, Object.getOwnPropertyNames(e), 2);
@@ -267,17 +272,44 @@ function populateTable (tableid, items, fields) {
     }
 
 }
-function buildZIP (ents, data) {
+function validateFileNameTemplate (template) {
+    if (!template)
+        throw new Error('File name template is empty.');
+    let supported = ['id', 'name', 'type', 'size', 'path'];
+    for (let token of template.matchAll(/\{([^{}]+)\}/g)) {
+        if (!supported.includes(token[1]))
+            throw new Error(`Unsupported file name template token: {${token[1]}}`);
+    }
+}
+function makeFilePath (ent, template) {
+    validateFileNameTemplate(template);
+    let tokens = {
+        id: ent.id,
+        name: ent.name,
+        type: ent.type,
+        size: ent.size,
+        path: ent.path
+    };
+    let filepath = template.replace(/\{([^{}]+)\}/g, (match, token) => tokens[token]);
+    if (filepath.startsWith('/'))
+        filepath = filepath.substring(1);
+    if (!filepath)
+        throw new Error(`File name template produced an empty file name for ${ent.name} (${ent.id}).`);
+    return filepath;
+}
+function getFileNameTemplate () {
+    return document.getElementById('filenametemplate').value || DEFAULT_FILENAME_TEMPLATE;
+}
+function buildZIP (ents, data, filenameTemplate) {
     if (ents.length == 0)
         throw new Error('There are no files to save.');
+    validateFileNameTemplate(filenameTemplate);
     console.log(`harextract: generating archive with ${ents.length} file(s)...`);
     let zip = new JSZip();
     for (ent of ents) {
         console.log(`harextract: adding ${ent.name} (${ent.id})...`);
         try {
-            let filepath = `${ent.path}/${ent.name}`;
-            if (filepath.startsWith('/'))
-                filepath = filepath.substring(1);
+            let filepath = makeFilePath(ent, filenameTemplate);
             let encoding = data[ent.id].response.content.encoding;
             if (encoding != 'base64')
                 throw new Error(`Unsupported encoding for ${ent.name} (${ent.id}): ${encoding}`);
@@ -297,8 +329,11 @@ function saveZIP () {
         if (!loaded.entries)
             throw new Error('No file loaded.');
         uiSetZipState(true);
-        if (!loaded.zip)
-            loaded.zip = buildZIP(loaded.entries, loaded.data, 0);
+        let filenameTemplate = getFileNameTemplate();
+        if (!loaded.zip || loaded.zipFilenameTemplate != filenameTemplate) {
+            loaded.zip = buildZIP(loaded.entries, loaded.data, filenameTemplate);
+            loaded.zipFilenameTemplate = filenameTemplate;
+        }
         let comp = parseInt(document.getElementById('compression').value);
         loaded.zip.generateAsync({
             type: 'blob',
@@ -391,6 +426,8 @@ document.addEventListener('DOMContentLoaded', doUpdateCheck);
                 <option value="8">8</option>
                 <option value="9">9 - Best</option>
             </select>
+            <label for="filenametemplate">File name template</label>
+            <input type="text" id="filenametemplate" value="{path}/{name}" title="Supported tokens: {id}, {name}, {type}, {size}, {path}">
             <a href="javascript:saveZIP()" id="savezip">Save ZIP</a>
         </span>
         <span class="ifzipbusy">Please wait... <span id="zipprogress">0</span>%</span>

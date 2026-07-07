@@ -286,14 +286,131 @@ function populateTable (tableid, items, fields) {
     }
 
 }
+function splitTemplateExpression (expr, sep) {
+    let parts = [];
+    let part = '';
+    let parens = 0;
+    let quote = null;
+    for (let i = 0; i < expr.length; ++i) {
+        let ch = expr[i];
+        if (quote) {
+            part += ch;
+            if (ch == '\\' && i + 1 < expr.length) {
+                part += expr[++i];
+            } else if (ch == quote) {
+                quote = null;
+            }
+        } else if (ch == '"' || ch == "'") {
+            quote = ch;
+            part += ch;
+        } else if (ch == '(') {
+            ++parens;
+            part += ch;
+        } else if (ch == ')') {
+            --parens;
+            if (parens < 0)
+                throw new Error(`Unmatched ')' in file name template expression: ${expr}`);
+            part += ch;
+        } else if (ch == sep && parens == 0) {
+            parts.push(part.trim());
+            part = '';
+        } else {
+            part += ch;
+        }
+    }
+    if (quote)
+        throw new Error(`Unmatched quote in file name template expression: ${expr}`);
+    if (parens != 0)
+        throw new Error(`Unmatched '(' in file name template expression: ${expr}`);
+    parts.push(part.trim());
+    return parts;
+}
+function parseTemplateParameter (param) {
+    if ((param.startsWith("'") && param.endsWith("'")) || (param.startsWith('"') && param.endsWith('"'))) {
+        let value = '';
+        for (let i = 1; i < param.length - 1; ++i) {
+            if (param[i] == '\\' && i + 1 < param.length - 1)
+                value += param[++i];
+            else
+                value += param[i];
+        }
+        return value;
+    }
+    let number = Number(param);
+    return Number.isNaN(number) ? param : number;
+}
+function parseTemplateFunction (expr) {
+    let match = expr.match(/^([a-zA-Z][a-zA-Z0-9-]*)(?:\((.*)\))?$/);
+    if (!match)
+        throw new Error(`Invalid file name template function: ${expr}`);
+    return {
+        name: match[1],
+        params: match[2] ? splitTemplateExpression(match[2], ',').filter(p => p.length > 0).map(parseTemplateParameter) : []
+    };
+}
+function parseTemplateToken (expr) {
+    let parts = splitTemplateExpression(expr, ':');
+    return {
+        name: parts[0],
+        functions: parts.slice(1).map(parseTemplateFunction)
+    };
+}
+function getSupportedFileNameTokens () {
+    return ['id', 'name', 'type', 'size', 'path', 'hostname', 'last-modified-date', 'response-date'];
+}
+function getSupportedFileNameFunctions () {
+    return ['add', 'leftpad'];
+}
+function validateFileNameFunction (fn) {
+    let supported = getSupportedFileNameFunctions();
+    if (!supported.includes(fn.name))
+        throw new Error(`Unsupported file name template function: ${fn.name}`);
+    if (fn.name == 'add') {
+        if (fn.params.length != 1)
+            throw new Error('File name template function add expects 1 parameter.');
+        if (Number.isNaN(Number(fn.params[0])))
+            throw new Error('File name template function add requires a numeric parameter.');
+    } else if (fn.name == 'leftpad') {
+        if (fn.params.length < 1 || fn.params.length > 2)
+            throw new Error('File name template function leftpad expects 1 or 2 parameters.');
+        let length = Number(fn.params[0]);
+        if (!Number.isInteger(length) || length < 0)
+            throw new Error('File name template function leftpad requires a non-negative integer length.');
+        if (fn.params.length == 2 && String(fn.params[1]).length == 0)
+            throw new Error('File name template function leftpad requires a non-empty padding string.');
+    }
+}
 function validateFileNameTemplate (template) {
     if (!template)
         throw new Error('File name template is empty.');
-    let supported = ['id', 'name', 'type', 'size', 'path', 'hostname', 'last-modified-date', 'response-date'];
+    let supported = getSupportedFileNameTokens();
     for (let token of template.matchAll(/\{([^{}]+)\}/g)) {
-        if (!supported.includes(token[1]))
-            throw new Error(`Unsupported file name template token: {${token[1]}}`);
+        let parsed = parseTemplateToken(token[1]);
+        if (!supported.includes(parsed.name))
+            throw new Error(`Unsupported file name template token: {${parsed.name}}`);
+        parsed.functions.forEach(validateFileNameFunction);
     }
+}
+function applyFileNameFunction (value, fn) {
+    if (fn.name == 'add') {
+        if (fn.params.length != 1)
+            throw new Error('File name template function add expects 1 parameter.');
+        let result = Number(value) + Number(fn.params[0]);
+        if (Number.isNaN(result))
+            throw new Error('File name template function add requires numeric values.');
+        return result;
+    } else if (fn.name == 'leftpad') {
+        if (fn.params.length < 1 || fn.params.length > 2)
+            throw new Error('File name template function leftpad expects 1 or 2 parameters.');
+        let length = Number(fn.params[0]);
+        if (!Number.isInteger(length) || length < 0)
+            throw new Error('File name template function leftpad requires a non-negative integer length.');
+        let pad = fn.params.length == 2 ? String(fn.params[1]) : ' ';
+        if (pad.length == 0)
+            throw new Error('File name template function leftpad requires a non-empty padding string.');
+        return String(value).padStart(length, pad);
+    }
+    throw new Error(`Unsupported file name template function: ${fn.name}`);
 }
 function makeFilePath (ent, template) {
     validateFileNameTemplate(template);
@@ -307,7 +424,13 @@ function makeFilePath (ent, template) {
         'last-modified-date': ent.lastModifiedDate,
         'response-date': ent.responseDate
     };
-    let filepath = template.replace(/\{([^{}]+)\}/g, (match, token) => tokens[token]);
+    let filepath = template.replace(/\{([^{}]+)\}/g, function (match, expr) {
+        let parsed = parseTemplateToken(expr);
+        let value = tokens[parsed.name];
+        for (let fn of parsed.functions)
+            value = applyFileNameFunction(value, fn);
+        return value;
+    });
     if (filepath.startsWith('/'))
         filepath = filepath.substring(1);
     if (!filepath)
@@ -444,7 +567,7 @@ document.addEventListener('DOMContentLoaded', doUpdateCheck);
                 <option value="9">9 - Best</option>
             </select>
             <label for="filenametemplate">File name template</label>
-            <input type="text" id="filenametemplate" value="{path}/{name}" title="Supported tokens: {id}, {name}, {type}, {size}, {path}, {hostname}, {last-modified-date}, {response-date}">
+            <input type="text" id="filenametemplate" value="{path}/{name}" title="Supported tokens: {id}, {name}, {type}, {size}, {path}, {hostname}, {last-modified-date}, {response-date}. Supported functions: add, leftpad.">
             <a href="javascript:saveZIP()" id="savezip">Save ZIP</a>
         </span>
         <span class="ifzipbusy">Please wait... <span id="zipprogress">0</span>%</span>

@@ -576,11 +576,12 @@ function saveZIP () {
             compressionOptions: { level: comp }
         }, showZipProgress).then(function(zipblob) {
             let zipurl = URL.createObjectURL(zipblob);
+            let filename = loaded.filename.replace(/\.har$/, '') + '.zip';
             //window.open(loaded.zipurl);
             let kludge = document.createElement('a');
             kludge.href = zipurl;
             kludge.target = '_blank';
-            kludge.download = `${loaded.filename}.zip`;
+            kludge.download = filename;
             kludge.innerText = kludge.download;
             kludge.click();
             kludge.remove();

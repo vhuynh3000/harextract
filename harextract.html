@@ -26,6 +26,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta charset="utf-8">
 <script>const HAREXTRACT_VERSION = '0.9.2';</script> <!-- KEEP THIS UPDATED! -->
 <title>HAR Extractor</title>
 <style>
@@ -64,6 +65,10 @@ td {
 th, td {
     border: 1px solid #aaa;
     padding: 0.1em 1em;
+}
+th.sortable {
+    cursor: pointer;
+    user-select: none;
 }
 th, .fileinfo td:first-child {
     background: #fec;
@@ -143,6 +148,10 @@ function clearUI () {
     uiSetDocState(false);
     uiSetZipState(false);
     document.querySelectorAll(".clearme").forEach((el) => el.innerHTML = '');
+    document.querySelectorAll("table.clearme").forEach(function (table) {
+        delete table.dataset.sortColumn;
+        delete table.dataset.sortDirection;
+    });
 }
 function strCompare (a, b) {
     return a.toLocaleLowerCase().localeCompare(b.toLocaleLowerCase());
@@ -194,6 +203,8 @@ function loadHARJSON (har) {
         harent.hostname = url.hostname;
         harent.lastModifiedDate = findHeaderValue(ent.response.headers, 'last-modified');
         harent.responseDate = findHeaderValue(ent.response.headers, 'date');
+        harent.lastModifiedDateSort = parseDateForSort(harent.lastModifiedDate);
+        harent.responseDateSort = parseDateForSort(harent.responseDate);
         harent.pathcomps = fullpath; // .path string will be set below
         if (!ent.response.content.text)
             harent.error = 'No content.';
@@ -244,30 +255,55 @@ function loadHARJSON (har) {
     }
 
     populateTable('entryinfo', harents, [
-        { name:'ID',       value:(e)=>e.id    },
-        { name:'Filename', value:makenamelink },
-        { name:'Type',     value:(e)=>e.type  },
-        { name:'Size',     value:(e)=>e.size  },
-        { name:'Path',     value:(e)=>e.path  },
-        { name:'Hostname', value:(e)=>e.hostname },
-        { name:'Last Modified Date', value:(e)=>e.lastModifiedDate },
-        { name:'Response Date', value:(e)=>e.responseDate }
+        { name:'ID',       value:(e)=>e.id,   sort:(e)=>e.id },
+        { name:'Filename', value:makenamelink, sort:(e)=>e.name },
+        { name:'Type',     value:(e)=>e.type, sort:(e)=>e.type },
+        { name:'Size',     value:(e)=>e.size, sort:(e)=>e.size },
+        { name:'Path',     value:(e)=>e.path, sort:(e)=>e.path },
+        { name:'Hostname', value:(e)=>e.hostname, sort:(e)=>e.hostname },
+        { name:'Last Modified Date', value:(e)=>e.lastModifiedDate, sort:(e)=>e.lastModifiedDateSort },
+        { name:'Response Date', value:(e)=>e.responseDate, sort:(e)=>e.responseDateSort }
     ]);
     
     populateTable('skippedinfo', skipped, [
-        { name:'ID',       value:(e)=>e.id    },
-        { name:'Error',    value:(e)=>e.error },
-        { name:'Filename', value:(e)=>e.name  },
-        { name:'Type',     value:(e)=>e.type  },
-        { name:'Size',     value:(e)=>e.size  },
-        { name:'Path',     value:(e)=>e.path  },
-        { name:'Hostname', value:(e)=>e.hostname },
-        { name:'Last Modified Date', value:(e)=>e.lastModifiedDate },
-        { name:'Response Date', value:(e)=>e.responseDate }
+        { name:'ID',       value:(e)=>e.id, sort:(e)=>e.id },
+        { name:'Error',    value:(e)=>e.error, sort:(e)=>e.error },
+        { name:'Filename', value:(e)=>e.name, sort:(e)=>e.name },
+        { name:'Type',     value:(e)=>e.type, sort:(e)=>e.type },
+        { name:'Size',     value:(e)=>e.size, sort:(e)=>e.size },
+        { name:'Path',     value:(e)=>e.path, sort:(e)=>e.path },
+        { name:'Hostname', value:(e)=>e.hostname, sort:(e)=>e.hostname },
+        { name:'Last Modified Date', value:(e)=>e.lastModifiedDate, sort:(e)=>e.lastModifiedDateSort },
+        { name:'Response Date', value:(e)=>e.responseDate, sort:(e)=>e.responseDateSort }
     ]);
 
     uiSetDocState(true);
 
+}
+function parseDateForSort (value) {
+    let parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? null : parsed;
+}
+function compareTableValues (a, b) {
+    if (typeof a == 'number' && typeof b == 'number')
+        return a - b;
+    return String(a).toLocaleLowerCase().localeCompare(String(b).toLocaleLowerCase());
+}
+function sortTableItems (items, fields, fieldIndex, direction) {
+    let field = fields[fieldIndex];
+    let mult = direction == 'desc' ? -1 : 1;
+    items.sort(function (a, b) {
+        let avalue = (field.sort || field.value)(a);
+        let bvalue = (field.sort || field.value)(b);
+        if (avalue == null && bvalue == null)
+            return a.id - b.id;
+        if (avalue == null)
+            return 1;
+        if (bvalue == null)
+            return -1;
+        let cmp = compareTableValues(avalue, bvalue);
+        return cmp != 0 ? cmp * mult : a.id - b.id;
+    });
 }
 function populateTable (tableid, items, fields) {
 
@@ -276,14 +312,30 @@ function populateTable (tableid, items, fields) {
         let etable = document.getElementById(tableid);
         etable.innerHTML = '';
         let header = etable.createTHead().insertRow();
-        for (field of fields)
-            domAppendTH(header).innerText = field.name;
+        for (let i = 0; i < fields.length; ++i) {
+            let field = fields[i];
+            let th = domAppendTH(header);
+            th.classList.add('sortable');
+            th.title = 'Sort';
+            th.innerText = field.name;
+            if (etable.dataset.sortColumn == i)
+                th.innerText += etable.dataset.sortDirection == 'desc' ? ' ▼' : ' ▲';
+            th.addEventListener('click', function () {
+                let direction = (etable.dataset.sortColumn == i && etable.dataset.sortDirection == 'asc') ? 'desc' : 'asc';
+                etable.dataset.sortColumn = i;
+                etable.dataset.sortDirection = direction;
+                sortTableItems(items, fields, i, direction);
+                if (tableid == 'entryinfo')
+                    loaded.zip = null;
+                populateTable(tableid, items, fields);
+            });
+        }
         ebody = etable.createTBody();
     }
     
-    for (ent of items) {
+    for (let ent of items) {
         let erow = ebody.insertRow();
-        for (field of fields) {
+        for (let field of fields) {
             let value = field.value(ent);
             if (value instanceof Node)
                 erow.insertCell().appendChild(value);

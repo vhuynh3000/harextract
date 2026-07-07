@@ -478,7 +478,7 @@ function applyFileNameFunction (value, fn) {
             throw new Error('File name template function leftpad requires a non-empty padding string.');
         return String(value).padStart(length, pad);
     } else if (fn.name == 'instant') {
-        return makeTemporalInstant(value).toString();
+        return makeTemporalInstant(value).epochMilliseconds;
     } else if (fn.name == 'iso8601') {
         return formatTemporalInstantAsISO8601(makeTemporalInstant(value));
     }
@@ -504,8 +504,7 @@ function makeTemporalInstant (value) {
     }
 }
 function formatTemporalInstantAsISO8601 (instant) {
-    let dt = instant.toZonedDateTimeISO('UTC');
-    return dt.toString();
+    return instant.toString();
 }
 function makeFilePath (ent, template) {
     validateFileNameTemplate(template);

@@ -43,6 +43,10 @@ body, html {
     margin: 0;
     padding: 0;
 }
+.dragover {
+    outline: 0.5em dashed #f90;
+    outline-offset: -1em;
+}
 .section {
     padding: 1em;
     text-align: center;
@@ -151,18 +155,21 @@ function loadFailed (e) {
     clearUI();
     alertError('loading file', e);
 }
-function openHAR (input) {
+function loadHARFile (file) {
     clearUI();
-    if (!input.files || !input.files.length) {
+    if (!file) {
         alert('No file selected.');
     } else {
-        loaded.filename = input.files[0].name;
+        loaded.filename = file.name;
         domSetText('harfilename', loaded.filename);
         let reader = new FileReader();
         reader.onload = (e) => loadHARText(e.target.result);
         reader.onerror = (e) => loadFailed(reader.error);
-        reader.readAsText(input.files[0]);
+        reader.readAsText(file);
     }
+}
+function openHAR (input) {
+    loadHARFile(input.files && input.files[0]);
 }
 function loadHARText (text) {
     try {
@@ -528,7 +535,37 @@ function domAppendTH (header) {
     let th = document.createElement('th');
     return header.appendChild(th);
 }
+function hasDroppedFiles (e) {
+    return e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+}
+function setupDragAndDrop () {
+    document.addEventListener('dragenter', function (e) {
+        if (!hasDroppedFiles(e))
+            return;
+        e.preventDefault();
+        document.getElementById('filechooser').classList.add('dragover');
+    });
+    document.addEventListener('dragover', function (e) {
+        if (!hasDroppedFiles(e))
+            return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        document.getElementById('filechooser').classList.add('dragover');
+    });
+    document.addEventListener('dragleave', function (e) {
+        if (!e.relatedTarget)
+            document.getElementById('filechooser').classList.remove('dragover');
+    });
+    document.addEventListener('drop', function (e) {
+        if (!hasDroppedFiles(e))
+            return;
+        e.preventDefault();
+        document.getElementById('filechooser').classList.remove('dragover');
+        loadHARFile(e.dataTransfer.files && e.dataTransfer.files[0]);
+    });
+}
 document.addEventListener('DOMContentLoaded', () => document.getElementById('version').innerText = HAREXTRACT_VERSION);
+document.addEventListener('DOMContentLoaded', setupDragAndDrop);
 document.addEventListener('DOMContentLoaded', doUpdateCheck);
 </script>
 </head>
@@ -537,7 +574,7 @@ document.addEventListener('DOMContentLoaded', doUpdateCheck);
         <div>HAR Extractor</div>
         <div><span class="ifnewrelease"><a id="updatelink" href="">Update Available!</a> | </span> Version: <span id="version"></span> | <a href="https://www.github.com/JC3/harextract/issues">Feedback</a></div>
     </div>
-    <div class="section">
+    <div id="filechooser" class="section">
         <input type="file" accept=".har,application/json" onclick="this.value=null" onchange="openHAR(this)" class="invisible" id="harfileinput">
         <label class="ifzipidle" for="harfileinput"><button onclick="this.parentElement.click()">Choose File...</button></label>
         <label class="ifzipbusy"><button disabled>Choose File...</button><!-- hack to "disable" button without having to code stuff --></label>

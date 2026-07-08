@@ -201,8 +201,10 @@ function loadHARJSON (har) {
         harent.type = ent.response.content.mimeType; 
         harent.size = ent.response.content.size;
         harent.hostname = url.hostname;
+        harent.startedDate = ent.startedDateTime;
         harent.lastModifiedDate = findHeaderValue(ent.response.headers, 'last-modified');
         harent.responseDate = findHeaderValue(ent.response.headers, 'date');
+        harent.startedDateSort = parseDateForSort(harent.startedDate);
         harent.lastModifiedDateSort = parseDateForSort(harent.lastModifiedDate);
         harent.responseDateSort = parseDateForSort(harent.responseDate);
         harent.pathcomps = fullpath; // .path string will be set below
@@ -262,7 +264,7 @@ function loadHARJSON (har) {
         { name:'Path',     value:(e)=>e.path, sort:(e)=>e.path },
         { name:'Hostname', value:(e)=>e.hostname, sort:(e)=>e.hostname },
         { name:'Last Modified Date', value:(e)=>e.lastModifiedDate, sort:(e)=>e.lastModifiedDateSort },
-        { name:'Response Date', value:(e)=>e.responseDate, sort:(e)=>e.responseDateSort }
+        { name:'Started Date Time', value:(e)=>e.startedDate, sort:(e)=>e.startedDateSort }
     ]);
     
     populateTable('skippedinfo', skipped, [
@@ -274,7 +276,7 @@ function loadHARJSON (har) {
         { name:'Path',     value:(e)=>e.path, sort:(e)=>e.path },
         { name:'Hostname', value:(e)=>e.hostname, sort:(e)=>e.hostname },
         { name:'Last Modified Date', value:(e)=>e.lastModifiedDate, sort:(e)=>e.lastModifiedDateSort },
-        { name:'Response Date', value:(e)=>e.responseDate, sort:(e)=>e.responseDateSort }
+        { name:'Started Date Time', value:(e)=>e.startedDate, sort:(e)=>e.startedDateSort }
     ]);
 
     uiSetDocState(true);
@@ -415,7 +417,7 @@ function parseTemplateToken (expr) {
     };
 }
 function getSupportedFileNameTokens () {
-    return ['id', 'name', 'type', 'size', 'path', 'hostname', 'last-modified-date', 'response-date'];
+    return ['id', 'name', 'type', 'size', 'path', 'hostname', 'started-date', 'last-modified-date', 'response-date'];
 }
 function getSupportedFileNameFunctions () {
     let functions = ['add', 'leftpad'];
@@ -515,6 +517,7 @@ function makeFilePath (ent, template) {
         size: ent.size,
         path: ent.path,
         hostname: ent.hostname,
+        'started-date': ent.startedDate,
         'last-modified-date': ent.lastModifiedDate,
         'response-date': ent.responseDate
     };
@@ -692,7 +695,7 @@ document.addEventListener('DOMContentLoaded', doUpdateCheck);
                 <option value="9">9 - Best</option>
             </select>
             <label for="filenametemplate">File name template</label>
-            <input type="text" id="filenametemplate" value="{path}/{name}" title="Supported tokens: {id}, {name}, {type}, {size}, {path}, {hostname}, {last-modified-date}, {response-date}. Supported functions: add, leftpad. If Temporal is available: instant, iso8601.">
+            <input type="text" id="filenametemplate" value="{path}/{name}" title="Supported tokens: {id}, {name}, {type}, {size}, {path}, {hostname}, {started-date}, {last-modified-date}, {response-date}. Supported functions: add, leftpad. If Temporal is available: instant, iso8601.">
             <a href="javascript:saveZIP()" id="savezip">Save ZIP</a>
         </span>
         <span class="ifzipbusy">Please wait... <span id="zipprogress">0</span>%</span>
